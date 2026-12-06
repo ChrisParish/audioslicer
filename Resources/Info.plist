@@ -10,6 +10,8 @@
     <string>local.audioslicer</string>
     <key>CFBundleExecutable</key>
     <string>AudioSlicer</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

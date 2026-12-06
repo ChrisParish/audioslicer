@@ -1,8 +1,8 @@
 import AppKit
 import AVFoundation
 
-enum MarkerKind {
-    case inPoint, outPoint
+enum MarkerKind: String, Codable {
+    case inPoint = "in", outPoint = "out"
 }
 
 struct Marker: Identifiable, Equatable {
@@ -38,14 +38,14 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published var audibleScrub = true
 
     @Published private(set) var markers: [Marker] = [] {
-        didSet { rebuildSections() }
+        didSet { rebuildSections(); markEdited() }
     }
     @Published private(set) var sections: [Section] = []
     @Published private(set) var unpairedMarkerIDs: Set<UUID> = []
     @Published var selectedMarkerID: UUID?
     /// Clip names keyed by the clip's in-marker ID; kept outside undo so names survive marker undo/redo.
     @Published private(set) var clipNames: [UUID: String] = [:] {
-        didSet { rebuildSections() }
+        didSet { rebuildSections(); markEdited() }
     }
     /// While a clip is selected, playback inside it stops at its end.
     @Published private(set) var selectedSectionID: UUID?
@@ -54,6 +54,13 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var visibleDuration: TimeInterval = 0
 
     @Published var showExportSheet = false
+
+    @Published private(set) var projectURL: URL? {
+        didSet { mainWindow?.representedURL = projectURL }
+    }
+    @Published private(set) var hasUnsavedChanges = false {
+        didSet { mainWindow?.isDocumentEdited = hasUnsavedChanges }
+    }
 
     private(set) var audioURL: URL?
     let ffmpegPath = FFmpeg.locate()
@@ -68,15 +75,22 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private var dragSnapshot: [Marker]?
     private var lastPlayStart: TimeInterval = 0
     private var lastSpaceTap: TimeInterval = 0
+    private var tracksEdits = true
+    private weak var mainWindow: NSWindow?
+    private var closeGuard: WindowCloseGuard?
 
     var hasAudio: Bool { waveform != nil }
     var selectedSection: Section? { sections.first { $0.id == selectedSectionID } }
+
+    var windowTitle: String {
+        projectURL?.deletingPathExtension().lastPathComponent ?? sourceURL?.lastPathComponent ?? "AudioSlicer"
+    }
 
     // MARK: - Loading
 
     func showOpenPanel() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = AudioLoader.openableTypes
+        panel.allowedContentTypes = [.audioSlicerProject] + AudioLoader.openableTypes
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         if panel.runModal() == .OK, let url = panel.url {
@@ -84,7 +98,17 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
     }
 
+    /// Opens an audio file or an AudioSlicer project.
     func open(_ url: URL) {
+        guard confirmDiscardChanges() else { return }
+        if url.pathExtension.lowercased() == ProjectFile.fileExtension {
+            openProject(url)
+        } else {
+            loadAudio(url, project: nil)
+        }
+    }
+
+    private func loadAudio(_ url: URL, project: (file: ProjectFile, url: URL, relocated: Bool)?) {
         pause()
         isLoading = true
         errorMessage = nil
@@ -94,7 +118,7 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
             DispatchQueue.main.async { [weak self] in
                 switch result {
                 case .success(let loaded):
-                    self?.finishLoading(source: url, loaded: loaded)
+                    self?.finishLoading(source: url, loaded: loaded, project: project)
                 case .failure(let error):
                     self?.isLoading = false
                     self?.errorMessage = "Could not open \(url.lastPathComponent): \(error.localizedDescription)"
@@ -103,10 +127,12 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
     }
 
-    private func finishLoading(source: URL, loaded: LoadedAudio) {
+    private func finishLoading(source: URL, loaded: LoadedAudio, project: (file: ProjectFile, url: URL, relocated: Bool)?) {
         player?.stop()
         cleanupTempFiles()
         if loaded.isTemporary { tempFiles.append(loaded.audioURL) }
+        tracksEdits = false
+        defer { tracksEdits = true }
 
         player = loaded.player
         player?.delegate = self
@@ -124,7 +150,139 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         selectedSectionID = nil
         visibleStart = 0
         visibleDuration = duration
+        if let project { apply(project.file) }
+        projectURL = project?.url
+        hasUnsavedChanges = project?.relocated ?? false
         isLoading = false
+    }
+
+    // MARK: - Project
+
+    private func markEdited() {
+        if tracksEdits, hasAudio { hasUnsavedChanges = true }
+    }
+
+    private func openProject(_ url: URL) {
+        let file: ProjectFile
+        do {
+            file = try ProjectFile.read(from: url)
+        } catch {
+            errorMessage = "Could not open project \(url.lastPathComponent): \(error.localizedDescription)"
+            return
+        }
+        if let audio = file.resolveAudioURL(projectURL: url) {
+            loadAudio(audio, project: (file, url, false))
+        } else if let audio = locateMissingAudio(for: file, projectURL: url) {
+            loadAudio(audio, project: (file, url, true))
+        }
+    }
+
+    private func locateMissingAudio(for file: ProjectFile, projectURL: URL) -> URL? {
+        let alert = NSAlert()
+        alert.messageText = "The audio file for this project can't be found."
+        alert.informativeText = file.audioPath
+        alert.addButton(withTitle: "Locate…")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let panel = NSOpenPanel()
+        panel.message = "Locate \(URL(fileURLWithPath: file.audioPath).lastPathComponent)"
+        panel.allowedContentTypes = AudioLoader.openableTypes
+        panel.directoryURL = projectURL.deletingLastPathComponent()
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    private func apply(_ file: ProjectFile) {
+        var names: [UUID: String] = [:]
+        let restored = file.markers.map { stored -> Marker in
+            let marker = Marker(kind: stored.kind, time: clampTime(stored.time))
+            if stored.kind == .inPoint, let name = stored.name, !name.isEmpty { names[marker.id] = name }
+            return marker
+        }
+        setMarkers(restored)
+        clipNames = names
+        if let span = file.visibleDuration, span > 0 {
+            visibleDuration = min(max(span, Self.minVisibleDuration), duration)
+        }
+        setVisibleStart(file.visibleStart ?? 0)
+        if let playhead = file.playhead {
+            currentTime = clampTime(playhead)
+            player?.currentTime = currentTime
+        }
+    }
+
+    @discardableResult
+    func saveProject() -> Bool {
+        guard hasAudio else { NSSound.beep(); return false }
+        guard let projectURL else { return saveProjectAs() }
+        return writeProject(to: projectURL)
+    }
+
+    @discardableResult
+    func saveProjectAs() -> Bool {
+        guard hasAudio, let sourceURL else { NSSound.beep(); return false }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.audioSlicerProject]
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = (projectURL ?? sourceURL).deletingPathExtension().lastPathComponent
+            + "." + ProjectFile.fileExtension
+        panel.directoryURL = (projectURL ?? sourceURL).deletingLastPathComponent()
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        return writeProject(to: url)
+    }
+
+    private func writeProject(to url: URL) -> Bool {
+        guard let sourceURL else { return false }
+        let file = ProjectFile(
+            audioPath: sourceURL.path,
+            audioRelativePath: ProjectFile.relativePath(from: url.deletingLastPathComponent(), to: sourceURL),
+            markers: markers.map {
+                .init(kind: $0.kind, time: $0.time, name: $0.kind == .inPoint ? clipNames[$0.id] : nil)
+            },
+            playhead: currentTime,
+            visibleStart: visibleStart,
+            visibleDuration: visibleDuration
+        )
+        do {
+            try file.write(to: url)
+            projectURL = url
+            hasUnsavedChanges = false
+            return true
+        } catch {
+            errorMessage = "Could not save the project: \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    /// Asks to save unsaved changes. Returns false if the user cancels.
+    func confirmDiscardChanges() -> Bool {
+        guard hasUnsavedChanges, hasAudio else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Do you want to save the changes to “\(windowTitle)”?"
+        alert.informativeText = "Your markers and clip names will be lost if you don't save them."
+        alert.addButton(withTitle: "Save…")
+        alert.addButton(withTitle: "Don't Save")
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            return saveProject()
+        case .alertSecondButtonReturn:
+            hasUnsavedChanges = false
+            return true
+        default:
+            return false
+        }
+    }
+
+    func attach(to window: NSWindow) {
+        guard mainWindow !== window else { return }
+        mainWindow = window
+        window.isDocumentEdited = hasUnsavedChanges
+        window.representedURL = projectURL
+        let closeGuard = WindowCloseGuard(original: window.delegate) { [weak self] in
+            self?.confirmDiscardChanges() ?? true
+        }
+        self.closeGuard = closeGuard
+        window.delegate = closeGuard
     }
 
     func cleanupTempFiles() {

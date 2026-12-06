@@ -55,7 +55,12 @@ struct ContentView: View {
                 Button { model.showOpenPanel() } label: {
                     Label("Open", systemImage: "folder")
                 }
-                .help("Open an audio file (⌘O)")
+                .help("Open an audio file or project (⌘O)")
+                Button { model.saveProject() } label: {
+                    Label("Save", systemImage: "square.and.arrow.down")
+                }
+                .help("Save the project (⌘S)")
+                .disabled(!model.hasAudio)
                 Button { model.requestExport() } label: {
                     Label("Export", systemImage: "square.and.arrow.up")
                 }
@@ -63,7 +68,9 @@ struct ContentView: View {
                 .disabled(model.sections.isEmpty)
             }
         }
-        .navigationTitle(model.sourceURL?.lastPathComponent ?? "AudioSlicer")
+        .navigationTitle(model.windowTitle)
+        .navigationSubtitle(model.projectURL != nil ? model.sourceURL?.lastPathComponent ?? "" : "")
+        .background(WindowAccessor { model.attach(to: $0) })
         .alert("AudioSlicer", isPresented: Binding(
             get: { model.errorMessage != nil },
             set: { if !$0 { model.errorMessage = nil } }

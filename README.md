@@ -28,6 +28,7 @@
 - **Clip list** showing each clip's start, end and length. You can name, play, select or delete clips from it.
 - **Clip-bounded playback**: while a clip is selected, playback stops at its end. Double-tap Space to restart it.
 - **Batch export** of every clip as a numbered file, using the clip names if set.
+- **Projects**: save your markers and clip names, then pick up where you left off.
 - **Most major audio formats** in and out (see [Supported formats](#supported-formats)).
 - Undo/redo for marker changes.
 - Native, lightweight and universal (Apple silicon and Intel).
@@ -58,6 +59,7 @@ AudioSlicer finds ffmpeg automatically in `/opt/homebrew/bin`, `/usr/local/bin`,
 4. Repeat for as many clips as you need. Drag markers to fine-tune them.
 5. Optionally **name the clips** in the list below the waveform.
 6. Press **⌘E** to **export** all clips.
+7. Press **⌘S** to **save a project** if you want to come back to it later.
 
 ### How markers pair up
 
@@ -79,7 +81,9 @@ Each in point (green, **I** flag) is paired with the next out point (red, **O** 
 | <kbd>=</kbd> / <kbd>-</kbd> (or <kbd>⌘</kbd> <kbd>=</kbd> / <kbd>⌘</kbd> <kbd>-</kbd>) | Zoom in / out |
 | <kbd>⌘</kbd> <kbd>0</kbd> | Zoom to fit the whole file |
 | <kbd>Esc</kbd> | Deselect the marker and clip |
-| <kbd>⌘</kbd> <kbd>O</kbd> | Open a file |
+| <kbd>⌘</kbd> <kbd>O</kbd> | Open an audio file or project |
+| <kbd>⌘</kbd> <kbd>S</kbd> | Save the project |
+| <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>S</kbd> | Save the project as a new file |
 | <kbd>⌘</kbd> <kbd>E</kbd> | Export clips |
 | <kbd>⌘</kbd> <kbd>Z</kbd> / <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>Z</kbd> | Undo / redo marker changes |
 
@@ -105,6 +109,38 @@ The speaker button in the toolbar at the bottom of the window turns audible scru
 - **Type a name** in the name field to label the clip. Names appear on the waveform and in the exported file names.
 - **▶︎** plays the clip and **🗑** removes its markers.
 - The clip under the playhead is tinted green.
+
+## Projects
+
+A project saves your work on an audio file so you can come back to it later. Save with **File → Save Project** (<kbd>⌘</kbd> <kbd>S</kbd>) or **Save Project As…** (<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>S</kbd>). Open a project with <kbd>⌘</kbd> <kbd>O</kbd>, by dropping it onto the window, or by double-clicking it in Finder.
+
+A project saves:
+
+- the location of the audio file
+- all in and out markers
+- clip names
+- the playhead position and zoom
+
+The audio itself isn't copied into the project. Projects remember both the full path to the audio and its path relative to the project, so a project still opens if you move it together with its audio. If the audio can't be found, AudioSlicer asks you to locate it.
+
+When there are unsaved changes, a dot appears in the window's close button. AudioSlicer asks whether to save before you close the window, quit, or open another file.
+
+Project files (`.audioslicer`) are plain, human-readable JSON:
+
+```json
+{
+  "audioPath" : "/Users/me/Recordings/interview.wav",
+  "audioRelativePath" : "interview.wav",
+  "markers" : [
+    { "kind" : "in", "name" : "Intro", "time" : 1.5 },
+    { "kind" : "out", "time" : 42.25 }
+  ],
+  "playhead" : 0,
+  "version" : 1,
+  "visibleDuration" : 120,
+  "visibleStart" : 0
+}
+```
 
 ## Exporting
 
@@ -227,13 +263,14 @@ To release manually instead, run `VERSION=1.2.0 ./build.sh`. Then go to **Releas
 Package.swift                    Swift package definition (macOS 14+)
 build.sh                         Builds the universal .app and .dmg
 Resources/
-  Info.plist                     App bundle metadata and document types
+  Info.plist                     App bundle metadata, document and project file types
   AppIcon.icns                   App icon
 Scripts/
   make-icon.swift                Icon generator
 Sources/AudioSlicer/
-  AudioSlicerApp.swift           App entry point, menus, app delegate
-  SlicerModel.swift              State: playback, markers, clips, zoom, undo, shortcuts
+  AudioSlicerApp.swift           App entry point, menus, app delegate, window close guard
+  SlicerModel.swift              State: playback, markers, clips, zoom, undo, projects, shortcuts
+  Project.swift                  Project file format (.audioslicer)
   Audio/
     AudioSupport.swift           File loading, ffmpeg integration, helpers
     Waveform.swift               Peak (min/max) extraction for drawing

@@ -24,12 +24,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        SlicerModel.shared.confirmDiscardChanges() ? .terminateNow : .terminateCancel
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         if let url = urls.first { SlicerModel.shared.open(url) }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         SlicerModel.shared.cleanupTempFiles()
+    }
+}
+
+/// Wraps SwiftUI's window delegate to ask about unsaved changes before closing, forwarding everything else.
+final class WindowCloseGuard: NSObject, NSWindowDelegate {
+    private weak var original: NSWindowDelegate?
+    private let shouldClose: () -> Bool
+
+    init(original: NSWindowDelegate?, shouldClose: @escaping () -> Bool) {
+        self.original = original
+        self.shouldClose = shouldClose
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        shouldClose() && (original?.windowShouldClose?(sender) ?? true)
+    }
+
+    override func responds(to aSelector: Selector!) -> Bool {
+        super.responds(to: aSelector) || (original?.responds(to: aSelector) ?? false)
+    }
+
+    override func forwardingTarget(for aSelector: Selector!) -> Any? {
+        original?.responds(to: aSelector) == true ? original : super.forwardingTarget(for: aSelector)
+    }
+}
+
+/// Reports the NSWindow hosting a SwiftUI view.
+struct WindowAccessor: NSViewRepresentable {
+    let onWindow: (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> NSView { ReportingView(onWindow: onWindow) }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class ReportingView: NSView {
+        let onWindow: (NSWindow) -> Void
+
+        init(onWindow: @escaping (NSWindow) -> Void) {
+            self.onWindow = onWindow
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            // Defer so SwiftUI has installed its own window delegate first.
+            DispatchQueue.main.async { self.onWindow(window) }
+        }
     }
 }
 
@@ -41,6 +94,13 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Open…") { model.showOpenPanel() }
                 .keyboardShortcut("o")
+        }
+        CommandGroup(replacing: .saveItem) {
+            Button("Save Project") { model.saveProject() }
+                .keyboardShortcut("s")
+            Button("Save Project As…") { model.saveProjectAs() }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+            Divider()
             Button("Export Sections…") { model.requestExport() }
                 .keyboardShortcut("e")
         }

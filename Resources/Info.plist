@@ -30,6 +30,20 @@
     <array>
         <dict>
             <key>CFBundleTypeName</key>
+            <string>AudioSlicer Project</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>CFBundleTypeIconFile</key>
+            <string>AppIcon</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>local.audioslicer.project</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
             <string>Audio</string>
             <key>CFBundleTypeRole</key>
             <string>Viewer</string>
@@ -40,6 +54,28 @@
                 <string>public.audio</string>
                 <string>public.audiovisual-content</string>
             </array>
+        </dict>
+    </array>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>local.audioslicer.project</string>
+            <key>UTTypeDescription</key>
+            <string>AudioSlicer Project</string>
+            <key>UTTypeIconFile</key>
+            <string>AppIcon</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.json</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>audioslicer</string>
+                </array>
+            </dict>
         </dict>
     </array>
 </dict>

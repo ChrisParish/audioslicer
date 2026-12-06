@@ -47,12 +47,13 @@ final class OverviewNSView: NSView {
         let level = waveform.level(forSecondsPerPixel: secondsPerPoint)
         let binsPerSecond = waveform.sampleRate / Double(level.samplesPerBin)
         let mid = bounds.midY, half = bounds.height / 2 * 0.9
+        let gain = Float(model.gainLinear)
         ctx.setFillColor(NSColor(srgbRed: 0.38, green: 0.66, blue: 1.0, alpha: 0.75).cgColor)
         for px in 0..<Int(bounds.width.rounded(.up)) {
             let b0 = max(0, Int(time(at: CGFloat(px)) * binsPerSecond))
             let b1 = min(level.mins.count, max(b0 + 1, Int(time(at: CGFloat(px + 1)) * binsPerSecond)))
             guard b0 < b1 else { continue }
-            let lo = level.mins[b0..<b1].min()!, hi = level.maxs[b0..<b1].max()!
+            let lo = level.mins[b0..<b1].min()! * gain, hi = level.maxs[b0..<b1].max()! * gain
             let top = mid - CGFloat(min(hi, 1)) * half
             let bottom = mid - CGFloat(max(lo, -1)) * half
             ctx.addRect(CGRect(x: CGFloat(px), y: top, width: 1, height: max(1, bottom - top)))

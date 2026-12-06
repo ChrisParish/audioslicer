@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/ChrisParish/audiosclicer/actions/workflows/ci.yml"><img src="https://github.com/ChrisParish/audiosclicer/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/ChrisParish/audiosclicer/actions/workflows/release.yml"><img src="https://github.com/ChrisParish/audiosclicer/actions/workflows/release.yml/badge.svg" alt="Release build"></a>
   <a href="https://github.com/ChrisParish/audiosclicer/releases/latest"><img src="https://img.shields.io/github/v/release/ChrisParish/audiosclicer?sort=semver" alt="Latest release"></a>
   <a href="https://github.com/ChrisParish/audiosclicer/releases"><img src="https://img.shields.io/github/downloads/ChrisParish/audiosclicer/total" alt="Downloads"></a>
@@ -26,8 +27,10 @@
 - **In and out markers** that can be set, moved and removed with single keystrokes or the mouse.
 - **Highlighted clips**: the region between each in and out point is shaded and numbered.
 - **Clip list** showing each clip's start, end and length. You can name, play, select or delete clips from it.
-- **Clip-bounded playback**: while a clip is selected, playback stops at its end. Double-tap Space to restart it.
+- **Clip-bounded playback**: while a clip is selected, playback stops at its end. Hold Space to preview, and release to jump back to where playback started.
 - **Batch export** of every clip as a numbered file, using the clip names if set.
+- **Volume adjustment** (−24 to +24 dB) that you hear during playback, see on the waveform (clipped peaks turn red) and that is applied on export.
+- **Normalization**: optionally set each exported clip's loudest peak to a chosen level.
 - **Projects**: save your markers and clip names, then pick up where you left off.
 - **Most major audio formats** in and out (see [Supported formats](#supported-formats)).
 - Undo/redo for marker changes.
@@ -69,8 +72,8 @@ Each in point (green, **I** flag) is paired with the next out point (red, **O** 
 
 | Key | Action |
 | --- | --- |
-| <kbd>Space</kbd> | Play / pause |
-| <kbd>Space</kbd> <kbd>Space</kbd> (double tap) | Restart the selected clip (or from where playback last started) |
+| <kbd>Space</kbd> (tap) | Play / pause |
+| <kbd>Space</kbd> (hold) | Play while held; on release, stop and return the playhead to where playback started |
 | <kbd>I</kbd> | Set an in point at the playhead |
 | <kbd>O</kbd> | Set an out point at the playhead |
 | <kbd>X</kbd> / <kbd>⌫</kbd> / <kbd>⌦</kbd> | Remove the selected marker, or the marker at the playhead |
@@ -103,6 +106,14 @@ Single-key shortcuts are disabled while you're typing in a text field. Press <kb
 
 The speaker button in the toolbar at the bottom of the window turns audible scrubbing on or off. The zoom slider next to it sets the zoom level.
 
+### Volume
+
+The volume slider at the bottom of the window adjusts the overall level from −24 dB to +24 dB in 0.5 dB steps. Double-click the dB value to reset it to 0.
+
+- Playback and the waveform both reflect the setting.
+- If the setting pushes the loudest peaks past full scale, the dB value turns red and the clipped parts of the waveform are drawn in red.
+- The setting is applied to exported clips (unless you normalize them) and saved with the project.
+
 ### The clip list
 
 - **Click a clip** to select it. The playhead jumps to its start, and playback stops at its end. Click the waveform outside the clip or press <kbd>Esc</kbd> to deselect it.
@@ -120,6 +131,7 @@ A project saves:
 - all in and out markers
 - clip names
 - the playhead position and zoom
+- the volume setting
 
 The audio itself isn't copied into the project. Projects remember both the full path to the audio and its path relative to the project, so a project still opens if you move it together with its audio. If the audio can't be found, AudioSlicer asks you to locate it.
 
@@ -131,6 +143,7 @@ Project files (`.audioslicer`) are plain, human-readable JSON:
 {
   "audioPath" : "/Users/me/Recordings/interview.wav",
   "audioRelativePath" : "interview.wav",
+  "gainDB" : -3,
   "markers" : [
     { "kind" : "in", "name" : "Intro", "time" : 1.5 },
     { "kind" : "out", "time" : 42.25 }
@@ -148,7 +161,16 @@ Press **⌘E** (or click **Export**) and choose:
 
 - **Format**, plus **bit depth** or **bitrate** where relevant.
 - **File name prefix**, which defaults to the source file's name. Clear it to use numbers only.
+- **Normalize each clip** (optional), plus the **peak level** to normalize to (0 to −6 dBFS, default −1 dBFS).
 - **Folder**, which defaults to the source file's folder.
+
+### Volume and normalization on export
+
+- **Without normalization**, the volume setting is applied to every clip.
+- **With normalization**, each clip is scaled on its own so that its loudest peak reaches the chosen level. The volume setting is ignored. Quiet and loud clips end up with the same peak level.
+- **Overloads**: samples pushed past full scale are clipped to full scale, except in 32-bit float WAV and CAF, which can store them. The export dialog warns when the current volume will clip.
+- **Lossy formats** (AAC, MP3, Ogg, Opus) can overshoot the target peak slightly after encoding, so −1 dBFS is a safe choice for those.
+- Normalization works on peak level, not perceived loudness (LUFS).
 
 Files are named `prefix_NN_clip name.ext`. Parts that are empty are left out:
 
@@ -220,6 +242,33 @@ For quick development runs without building an app bundle:
 swift run
 ```
 
+### Tests
+
+The tests use [Swift Testing](https://developer.apple.com/xcode/swift-testing/), which is included with the Command Line Tools, and generate all their audio on the fly:
+
+```sh
+swift test
+```
+
+They cover:
+
+| Area | What's checked |
+| --- | --- |
+| Audio loading | Native decoding, the ffmpeg fallback, and rejection of non-audio files |
+| Waveform | Durations, peak values, multi-channel peaks, zoom levels |
+| Export | Exact clip lengths for every built-in format and bit depth, sample-accurate cut points, AAC resampling, end-of-file handling, overwriting, MP3/Ogg/Opus via ffmpeg |
+| Volume and normalization | Gain applied on export, clipping in fixed-point formats, overloads kept in 32-bit float, per-clip peak normalization (including silence, lossy formats and ffmpeg formats) |
+| Playback | Position tracking, seeking and clamping |
+| File naming | Prefix, number padding, clip names, removal of unsafe characters |
+| Projects | JSON round-trip, version checks, relative and absolute audio paths, opening and saving through the app |
+| App model | Marker pairing and sorting, removal, dragging, undo/redo, clip names, clip selection, zoom and panning, volume and clipping detection, unsaved-change tracking |
+
+Tests that need ffmpeg are skipped automatically if it isn't installed.
+
+### Continuous integration
+
+The [CI workflow](.github/workflows/ci.yml) runs on every push to `main` and on every pull request. It installs ffmpeg so that every test runs, runs the tests, then builds the universal app and DMG. The DMG is attached to the run as a downloadable artifact for 7 days. The [Release workflow](.github/workflows/release.yml) also runs the tests before publishing.
+
 ### Signing and notarization (optional)
 
 Without credentials, the app is ad-hoc signed, and users see the Gatekeeper prompt described in [Installation](#installation). With an [Apple Developer Program](https://developer.apple.com/programs/) membership you can produce a signed, notarized DMG that opens without warnings:
@@ -255,6 +304,8 @@ git push origin v1.2.0
 
 The workflow builds the universal app on a macOS runner, creates the DMG and publishes a GitHub Release with the DMG attached and auto-generated release notes. Progress is shown on the [Actions tab](https://github.com/ChrisParish/audiosclicer/actions).
 
+To write your own release notes, add `release-notes/<tag>.md` (for example [`release-notes/v1.2.0.md`](release-notes/v1.2.0.md)) before pushing the tag. It's used as the release description, followed by GitHub's list of changes. Without it, generic installation instructions are used.
+
 To release manually instead, run `VERSION=1.2.0 ./build.sh`. Then go to **Releases → Draft a new release**, create the tag and upload the DMG from `build/`.
 
 ## Project structure
@@ -274,12 +325,15 @@ Sources/AudioSlicer/
   Audio/
     AudioSupport.swift           File loading, ffmpeg integration, helpers
     Waveform.swift               Peak (min/max) extraction for drawing
-    Exporter.swift               Export formats and clip writing
+    Exporter.swift               Export formats, clip writing, volume and normalization
+    PlaybackEngine.swift         Playback with seeking and a gain stage
   Views/
     ContentView.swift            Main window, transport bar, clip list
     WaveformView.swift           Waveform drawing, scrubbing, marker editing, zoom
     OverviewView.swift           Whole-file overview strip
     ExportSheet.swift            Export options dialog
+Tests/AudioSlicerTests/          Swift Testing suites and audio fixtures
+.github/workflows/ci.yml         Tests and build on every push / pull request
 .github/workflows/release.yml    Tag-triggered release pipeline
 ```
 

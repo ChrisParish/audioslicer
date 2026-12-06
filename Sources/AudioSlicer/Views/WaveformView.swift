@@ -155,8 +155,9 @@ final class WaveformNSView: NSView {
         let mid = rect.midY
         let halfHeight = rect.height / 2 * 0.95
         let columns = Int(bounds.width.rounded(.up))
+        let gain = Float(model.gainLinear)
+        let normal = CGMutablePath(), clipped = CGMutablePath()
 
-        ctx.setFillColor(waveColor.cgColor)
         for px in 0..<columns {
             let t0 = model.visibleStart + Double(px) * secondsPerPixel
             var b0 = Int(t0 * binsPerSecond)
@@ -170,10 +171,18 @@ final class WaveformNSView: NSView {
                 lo = min(lo, level.mins[b])
                 hi = max(hi, level.maxs[b])
             }
+            lo *= gain
+            hi *= gain
             let top = mid - CGFloat(min(hi, 1)) * halfHeight
             let bottom = mid - CGFloat(max(lo, -1)) * halfHeight
-            ctx.addRect(CGRect(x: CGFloat(px), y: top, width: 1, height: max(1, bottom - top)))
+            let column = CGRect(x: CGFloat(px), y: top, width: 1, height: max(1, bottom - top))
+            (hi > 1 || lo < -1 ? clipped : normal).addRect(column)
         }
+        ctx.setFillColor(waveColor.cgColor)
+        ctx.addPath(normal)
+        ctx.fillPath()
+        ctx.setFillColor(NSColor.systemRed.cgColor)
+        ctx.addPath(clipped)
         ctx.fillPath()
     }
 

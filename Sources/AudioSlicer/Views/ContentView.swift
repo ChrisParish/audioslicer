@@ -26,7 +26,7 @@ struct ContentView: View {
             Divider()
             TransportBar(model: model)
         }
-        .frame(minWidth: 760, minHeight: 460)
+        .frame(minWidth: 980, minHeight: 460)
         .overlay {
             if model.isLoading {
                 ProgressView("Loading audio…")
@@ -134,6 +134,10 @@ struct TransportBar: View {
 
                 Spacer()
 
+                VolumeControl(model: model)
+
+                Divider().frame(height: 18)
+
                 Toggle(isOn: $model.audibleScrub) {
                     Image(systemName: model.audibleScrub ? "speaker.wave.2" : "speaker.slash")
                 }
@@ -150,7 +154,7 @@ struct TransportBar: View {
                 Button { model.zoomToFit() } label: { Image(systemName: "arrow.left.and.right.square") }
                     .help("Zoom to fit (⌘0)")
             }
-            Text("Space play/pause (stops at end of selected clip) · double-tap Space to restart · I in · O out · X/⌫ remove marker · drag markers to move · ⌥-click or right-click a marker to remove · [ ] previous/next marker · ←/→ seek (⇧ ×10) · scroll or pinch to zoom · horizontal scroll or drag the overview to pan · Esc deselect")
+            Text("Space play/pause (stops at end of selected clip) · hold Space to preview, release to return · I in · O out · X/⌫ remove marker · drag markers to move · ⌥-click or right-click a marker to remove · [ ] previous/next marker · ←/→ seek (⇧ ×10) · scroll or pinch to zoom · horizontal scroll or drag the overview to pan · Esc deselect")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
@@ -158,6 +162,27 @@ struct TransportBar: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .disabled(!model.hasAudio)
+    }
+}
+
+struct VolumeControl: View {
+    @ObservedObject var model: SlicerModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "speaker.wave.3")
+                .foregroundStyle(.secondary)
+            Slider(value: $model.gainDB, in: SlicerModel.gainRange, step: 0.5)
+                .frame(width: 110)
+            Text(String(format: "%+.1f dB", model.gainDB))
+                .font(.system(.body, design: .monospaced))
+                .foregroundStyle(model.isClipping ? Color.red : Color.primary)
+                .frame(width: 76, alignment: .trailing)
+                .onTapGesture(count: 2) { model.gainDB = 0 }
+        }
+        .help(model.isClipping
+              ? "Volume: the loudest peaks will clip (shown in red on the waveform). Double-click the value to reset."
+              : "Volume, applied to playback and exported clips. Double-click the value to reset.")
     }
 }
 

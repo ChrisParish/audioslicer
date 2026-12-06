@@ -23,9 +23,10 @@ struct Section: Identifiable, Equatable {
     var duration: TimeInterval { end - start }
 }
 
-final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
+final class SlicerModel: NSObject, ObservableObject {
     static let shared = SlicerModel()
     static let minVisibleDuration: TimeInterval = 0.1
+    static let gainRange: ClosedRange<Double> = -24...24
 
     @Published private(set) var sourceURL: URL?
     @Published private(set) var waveform: Waveform?
@@ -36,6 +37,13 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var currentTime: TimeInterval = 0
     @Published private(set) var isPlaying = false
     @Published var audibleScrub = true
+    /// Overall volume adjustment, applied to playback, the waveform display and exports.
+    @Published var gainDB: Double = 0 {
+        didSet {
+            playback?.gainDB = gainDB
+            markEdited()
+        }
+    }
 
     @Published private(set) var markers: [Marker] = [] {
         didSet { rebuildSections(); markEdited() }
@@ -66,7 +74,7 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     let ffmpegPath = FFmpeg.locate()
 
     private var tempFiles: [URL] = []
-    private var player: AVAudioPlayer?
+    private var playback: PlaybackEngine?
     private var timer: Timer?
     private var scrubStop: DispatchWorkItem?
     private var keyMonitor: Any?
@@ -74,13 +82,18 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private var redoStack: [[Marker]] = []
     private var dragSnapshot: [Marker]?
     private var lastPlayStart: TimeInterval = 0
-    private var lastSpaceTap: TimeInterval = 0
+    /// Set when a Space press started playback; holding past `spaceHoldThreshold` makes the release return to the start.
+    private var spacePressStart: TimeInterval?
+    static let spaceHoldThreshold: TimeInterval = 0.3
     private var tracksEdits = true
     private weak var mainWindow: NSWindow?
     private var closeGuard: WindowCloseGuard?
 
     var hasAudio: Bool { waveform != nil }
     var selectedSection: Section? { sections.first { $0.id == selectedSectionID } }
+    var gainLinear: Double { pow(10, gainDB / 20) }
+    /// True when the current volume would push the loudest peak above full scale.
+    var isClipping: Bool { Double(waveform?.peak ?? 0) * gainLinear > 1.0001 }
 
     var windowTitle: String {
         projectURL?.deletingPathExtension().lastPathComponent ?? sourceURL?.lastPathComponent ?? "AudioSlicer"
@@ -128,15 +141,20 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     private func finishLoading(source: URL, loaded: LoadedAudio, project: (file: ProjectFile, url: URL, relocated: Bool)?) {
-        player?.stop()
+        playback?.pause()
         cleanupTempFiles()
         if loaded.isTemporary { tempFiles.append(loaded.audioURL) }
         tracksEdits = false
         defer { tracksEdits = true }
 
-        player = loaded.player
-        player?.delegate = self
-        player?.prepareToPlay()
+        do {
+            playback = try PlaybackEngine(url: loaded.audioURL)
+            playback?.onStop = { [weak self] in self?.playbackStopped() }
+        } catch {
+            playback = nil
+            errorMessage = "Playback isn't available for this file: \(error.localizedDescription)"
+        }
+        gainDB = 0
         sourceURL = source
         audioURL = loaded.audioURL
         waveform = loaded.waveform
@@ -204,9 +222,10 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
             visibleDuration = min(max(span, Self.minVisibleDuration), duration)
         }
         setVisibleStart(file.visibleStart ?? 0)
+        gainDB = min(max(file.gainDB ?? 0, Self.gainRange.lowerBound), Self.gainRange.upperBound)
         if let playhead = file.playhead {
             currentTime = clampTime(playhead)
-            player?.currentTime = currentTime
+            playback?.currentTime = currentTime
         }
     }
 
@@ -240,7 +259,8 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
             },
             playhead: currentTime,
             visibleStart: visibleStart,
-            visibleDuration: visibleDuration
+            visibleDuration: visibleDuration,
+            gainDB: gainDB
         )
         do {
             try file.write(to: url)
@@ -258,7 +278,7 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         guard hasUnsavedChanges, hasAudio else { return true }
         let alert = NSAlert()
         alert.messageText = "Do you want to save the changes to “\(windowTitle)”?"
-        alert.informativeText = "Your markers and clip names will be lost if you don't save them."
+        alert.informativeText = "Your markers, clip names and volume setting will be lost if you don't save them."
         alert.addButton(withTitle: "Save…")
         alert.addButton(withTitle: "Don't Save")
         alert.addButton(withTitle: "Cancel")
@@ -297,7 +317,7 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     func play(from start: TimeInterval? = nil) {
-        guard let player else { return }
+        guard let playback else { return }
         scrubStop?.cancel()
         if let start {
             currentTime = clampTime(start)
@@ -307,8 +327,13 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
         if currentTime >= duration - 0.01 { currentTime = 0 }
         lastPlayStart = currentTime
-        player.currentTime = currentTime
-        player.play()
+        playback.currentTime = currentTime
+        do {
+            try playback.play()
+        } catch {
+            errorMessage = "Could not start playback: \(error.localizedDescription)"
+            return
+        }
         isPlaying = true
         reveal(currentTime)
         startTimer()
@@ -322,9 +347,9 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     func pause() {
         timer?.invalidate()
         timer = nil
-        guard let player else { return }
-        if isPlaying { currentTime = player.currentTime }
-        player.pause()
+        guard let playback else { return }
+        if isPlaying { currentTime = playback.currentTime }
+        playback.pause()
         isPlaying = false
     }
 
@@ -336,8 +361,8 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     private func tick() {
-        guard let player, isPlaying else { return }
-        let t = player.currentTime
+        guard let playback, isPlaying else { return }
+        let t = playback.currentTime
         if let section = selectedSection,
            currentTime >= section.start - 0.001, currentTime < section.end, t >= section.end {
             pause()
@@ -351,25 +376,25 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
     }
 
-    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+    private func playbackStopped() {
         guard isPlaying else { return }
         timer?.invalidate()
         timer = nil
         isPlaying = false
-        currentTime = duration
+        currentTime = playback?.currentTime ?? duration
     }
 
     /// Moves the playhead. With `audition`, plays a short snippet when paused so scrubbing is audible.
     func scrub(to time: TimeInterval, audition: Bool = false) {
         currentTime = clampTime(time)
-        guard let player else { return }
-        player.currentTime = currentTime
+        guard let playback else { return }
+        playback.currentTime = currentTime
         guard audition, audibleScrub, !isPlaying else { return }
-        player.play()
+        try? playback.play()
         scrubStop?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.isPlaying else { return }
-            self.player?.pause()
+            self.playback?.pause()
         }
         scrubStop = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.09, execute: work)
@@ -616,10 +641,29 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     func installKeyMonitor() {
         guard keyMonitor == nil else { return }
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             guard let self, self.handleKey(event) else { return event }
             return nil
         }
+    }
+
+    /// Space pressed: toggles playback.
+    func spaceDown(at timestamp: TimeInterval) {
+        if isPlaying {
+            spacePressStart = nil
+            pause()
+        } else {
+            play()
+            spacePressStart = isPlaying ? timestamp : nil
+        }
+    }
+
+    /// Space released: after a hold, stops and returns the playhead to where playback started.
+    func spaceUp(at timestamp: TimeInterval) {
+        defer { spacePressStart = nil }
+        guard let pressed = spacePressStart, timestamp - pressed >= Self.spaceHoldThreshold else { return }
+        pause()
+        goTo(lastPlayStart)
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
@@ -631,17 +675,15 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         guard modifiers.isEmpty else { return false }
         let shift = event.modifierFlags.contains(.shift)
 
+        if event.type == .keyUp {
+            guard event.keyCode == 49 else { return false }
+            spaceUp(at: event.timestamp)
+            return true
+        }
+
         switch event.keyCode {
         case 49:                                                 // space
-            if event.isARepeat { return true }
-            // The first tap toggles immediately; a quick second tap turns it into a restart.
-            if event.timestamp - lastSpaceTap <= NSEvent.doubleClickInterval {
-                lastSpaceTap = 0
-                restartPlayback()
-            } else {
-                lastSpaceTap = event.timestamp
-                togglePlay()
-            }
+            if !event.isARepeat { spaceDown(at: event.timestamp) }
             return true
         case 123: seek(by: shift ? -10 : -1); return true        // left
         case 124: seek(by: shift ? 10 : 1); return true          // right

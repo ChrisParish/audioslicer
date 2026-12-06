@@ -5,6 +5,7 @@ let package = Package(
     name: "AudioSlicer",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "AudioSlicer", path: "Sources/AudioSlicer")
+        .executableTarget(name: "AudioSlicer", path: "Sources/AudioSlicer"),
+        .testTarget(name: "AudioSlicerTests", dependencies: ["AudioSlicer"], path: "Tests/AudioSlicerTests"),
     ]
 )

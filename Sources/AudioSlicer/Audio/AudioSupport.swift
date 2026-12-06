@@ -51,7 +51,6 @@ struct LoadedAudio {
     let audioURL: URL
     let isTemporary: Bool
     let waveform: Waveform
-    let player: AVAudioPlayer
 }
 
 enum AudioLoader {
@@ -89,8 +88,7 @@ enum AudioLoader {
     private static func loadDecodable(_ url: URL, isTemporary: Bool) throws -> LoadedAudio {
         try verifySeekable(url)
         let waveform = try Waveform.build(url: url)
-        let player = try AVAudioPlayer(contentsOf: url)
-        return LoadedAudio(audioURL: url, isTemporary: isTemporary, waveform: waveform, player: player)
+        return LoadedAudio(audioURL: url, isTemporary: isTemporary, waveform: waveform)
     }
 
     /// Some formats (e.g. Ogg Vorbis) open natively but seek inaccurately, which would make cuts imprecise.

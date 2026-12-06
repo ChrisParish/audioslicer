@@ -23,6 +23,7 @@ struct ProjectFile: Codable {
     var playhead: TimeInterval?
     var visibleStart: TimeInterval?
     var visibleDuration: TimeInterval?
+    var gainDB: Double?
 
     static func read(from url: URL) throws -> ProjectFile {
         let project = try JSONDecoder().decode(ProjectFile.self, from: Data(contentsOf: url))

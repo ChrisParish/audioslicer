@@ -1,3 +1,4 @@
+import Accelerate
 import AVFoundation
 
 enum ExportFormat: String, CaseIterable, Identifiable {
@@ -106,6 +107,12 @@ struct ExportJob {
     let folder: URL
     let prefix: String
     let ffmpegPath: String?
+    var gainDB: Double = 0
+    /// When set, each clip is scaled so its loudest peak hits this level (dBFS) and `gainDB` is ignored.
+    var normalizePeakDB: Double? = nil
+
+    /// Only 32-bit float PCM can store samples beyond full scale; everything else is clipped to ±1.
+    var preservesOvers: Bool { [.wav, .caf].contains(format) && bitDepth == 32 }
 
     static func sanitize(_ prefix: String) -> String {
         prefix.replacingOccurrences(of: "/", with: "-")
@@ -136,6 +143,14 @@ enum Exporter {
             let startFrame = AVAudioFramePosition((section.start * format.sampleRate).rounded())
             let endFrame = AVAudioFramePosition((section.end * format.sampleRate).rounded())
             guard endFrame > startFrame else { continue }
+            let frameCount = endFrame - startFrame
+
+            var gain = Float(pow(10, job.gainDB / 20))
+            if let target = job.normalizePeakDB {
+                let peak = try peakLevel(of: input, start: startFrame, frameCount: frameCount)
+                gain = peak > 0 ? Float(pow(10, target / 20)) / peak : 1
+            }
+            let processing = Processing(gain: gain, clip: !job.preservesOvers)
 
             if job.format.requiresFFmpeg {
                 guard let ffmpeg = job.ffmpegPath else {
@@ -145,12 +160,14 @@ enum Exporter {
                 defer { try? FileManager.default.removeItem(at: temp) }
                 let settings = ExportFormat.caf.nativeSettings(sampleRate: format.sampleRate, channels: format.channelCount,
                                                                bitDepth: 32, bitrateKbps: 0)
-                try writeSegment(from: input, start: startFrame, frameCount: endFrame - startFrame, to: temp, settings: settings)
+                try writeSegment(from: input, start: startFrame, frameCount: frameCount, to: temp, settings: settings,
+                                 processing: processing)
                 try FFmpeg.run(ffmpeg, ["-i", temp.path] + job.format.ffmpegCodecArguments(bitrateKbps: job.bitrateKbps) + [destination.path])
             } else {
                 let settings = job.format.nativeSettings(sampleRate: format.sampleRate, channels: format.channelCount,
                                                          bitDepth: job.bitDepth, bitrateKbps: job.bitrateKbps)
-                try writeSegment(from: input, start: startFrame, frameCount: endFrame - startFrame, to: destination, settings: settings)
+                try writeSegment(from: input, start: startFrame, frameCount: frameCount, to: destination, settings: settings,
+                                 processing: processing)
             }
             written.append(destination)
             progress(i + 1)
@@ -158,9 +175,45 @@ enum Exporter {
         return written
     }
 
+    private struct Processing {
+        let gain: Float
+        let clip: Bool
+
+        func apply(to buffer: AVAudioPCMBuffer) {
+            guard let channels = buffer.floatChannelData, gain != 1 || clip else { return }
+            let n = vDSP_Length(buffer.frameLength)
+            var gain = gain, low: Float = -1, high: Float = 1
+            for c in 0..<Int(buffer.format.channelCount) {
+                if gain != 1 { vDSP_vsmul(channels[c], 1, &gain, channels[c], 1, n) }
+                if clip { vDSP_vclip(channels[c], 1, &low, &high, channels[c], 1, n) }
+            }
+        }
+    }
+
+    /// Largest absolute sample value in a range of the file, across all channels.
+    static func peakLevel(of input: AVAudioFile, start: AVAudioFramePosition, frameCount: AVAudioFramePosition) throws -> Float {
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: 32768) else {
+            throw AppError("Out of memory.")
+        }
+        input.framePosition = start
+        var remaining = frameCount
+        var peak: Float = 0
+        while remaining > 0, input.framePosition < input.length {
+            try input.read(into: buffer, frameCount: AVAudioFrameCount(min(32768, remaining)))
+            if buffer.frameLength == 0 { break }
+            remaining -= AVAudioFramePosition(buffer.frameLength)
+            for c in 0..<Int(buffer.format.channelCount) {
+                var channelPeak: Float = 0
+                vDSP_maxmgv(buffer.floatChannelData![c], 1, &channelPeak, vDSP_Length(buffer.frameLength))
+                peak = max(peak, channelPeak)
+            }
+        }
+        return peak
+    }
+
     /// The output file is closed when `output` is released at the end of this function.
     private static func writeSegment(from input: AVAudioFile, start: AVAudioFramePosition, frameCount: AVAudioFramePosition,
-                                     to url: URL, settings: [String: Any]) throws {
+                                     to url: URL, settings: [String: Any], processing: Processing) throws {
         let output = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
         let inFormat = input.processingFormat
         let outFormat = output.processingFormat
@@ -174,6 +227,7 @@ enum Exporter {
             try input.read(into: buffer, frameCount: AVAudioFrameCount(min(AVAudioFramePosition(chunk), remaining)))
             guard buffer.frameLength > 0 else { return nil }
             remaining -= AVAudioFramePosition(buffer.frameLength)
+            processing.apply(to: buffer)
             return buffer
         }
 

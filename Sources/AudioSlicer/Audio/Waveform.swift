@@ -12,6 +12,8 @@ struct Waveform {
     let sampleRate: Double
     let frameCount: Int64
     let levels: [WaveformLevel]
+    /// Largest absolute sample value across all channels.
+    let peak: Float
 
     var duration: TimeInterval { Double(frameCount) / sampleRate }
 
@@ -82,7 +84,8 @@ struct Waveform {
             levels: [
                 WaveformLevel(samplesPerBin: spb, mins: mins, maxs: maxs),
                 WaveformLevel(samplesPerBin: spb * coarseFactor, mins: coarseMins, maxs: coarseMaxs),
-            ]
+            ],
+            peak: max(coarseMaxs.max() ?? 0, -(coarseMins.min() ?? 0))
         )
     }
 }

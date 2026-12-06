@@ -9,6 +9,8 @@ struct ExportSheet: View {
     @AppStorage("exportBitDepth") private var bitDepth = 24
     @AppStorage("exportBitrate") private var bitrate = 256
     @AppStorage("exportFolder") private var folderPath = ""
+    @AppStorage("exportNormalize") private var normalize = false
+    @AppStorage("exportNormalizePeak") private var normalizePeak = -1.0
     @State private var prefix = ""
     @State private var isExporting = false
     @State private var completed = 0
@@ -54,6 +56,14 @@ struct ExportSheet: View {
                     }
                 }
                 TextField("File name prefix", text: $prefix)
+                Toggle("Normalize each clip", isOn: $normalize)
+                if normalize {
+                    Picker("Peak level", selection: $normalizePeak) {
+                        ForEach([0.0, -0.1, -0.3, -1, -3, -6], id: \.self) {
+                            Text($0 == 0 ? "0 dBFS" : String(format: "%g dBFS", $0)).tag($0)
+                        }
+                    }
+                }
                 LabeledContent("Folder") {
                     HStack {
                         Text(folderPath.isEmpty ? "Not set" : (folderPath as NSString).abbreviatingWithTildeInPath)
@@ -69,6 +79,11 @@ struct ExportSheet: View {
                 Text(first == last ? first.lastPathComponent : "\(first.lastPathComponent) … \(last.lastPathComponent)")
                     .font(.callout.monospaced())
                     .foregroundStyle(.secondary)
+            }
+            if let note = levelNote {
+                Text(note.text)
+                    .font(.caption)
+                    .foregroundStyle(note.warning ? Color.orange : Color.secondary)
             }
             if model.ffmpegPath == nil {
                 Text("Install ffmpeg (brew install ffmpeg) to enable MP3, Ogg Vorbis and Opus export.")
@@ -112,6 +127,21 @@ struct ExportSheet: View {
         }
     }
 
+    private var levelNote: (text: String, warning: Bool)? {
+        if normalize {
+            let ignored = model.gainDB != 0 ? " The volume setting is ignored." : ""
+            return ("Each clip's loudest peak is set to \(String(format: "%g", normalizePeak)) dBFS.\(ignored)", false)
+        }
+        guard model.gainDB != 0 else { return nil }
+        let volume = String(format: "%+.1f dB", model.gainDB)
+        if model.isClipping {
+            let fate = (format == .wav || format == .caf) && bitDepth == 32
+                ? "kept above full scale in 32-bit float" : "clipped"
+            return ("Volume \(volume) is applied. The loudest peaks will be \(fate). Consider normalizing instead.", true)
+        }
+        return ("Volume \(volume) is applied to every clip.", false)
+    }
+
     private func prepare() {
         prefix = model.sourceURL?.deletingPathExtension().lastPathComponent ?? "section"
         if folderPath.isEmpty || !FileManager.default.fileExists(atPath: folderPath),
@@ -143,7 +173,8 @@ struct ExportSheet: View {
         guard let source = model.audioURL, !folderPath.isEmpty else { return nil }
         return ExportJob(sourceURL: source, sections: model.sections, format: format, bitDepth: bitDepth,
                          bitrateKbps: bitrate, folder: URL(fileURLWithPath: folderPath, isDirectory: true),
-                         prefix: prefix, ffmpegPath: model.ffmpegPath)
+                         prefix: prefix, ffmpegPath: model.ffmpegPath, gainDB: model.gainDB,
+                         normalizePeakDB: normalize ? normalizePeak : nil)
     }
 
     private func startExport() {

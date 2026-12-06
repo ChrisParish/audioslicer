@@ -1,0 +1,24 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:audioslicer}",
+            "name": "Debug AudioSlicer",
+            "target": "AudioSlicer",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug AudioSlicer"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:audioslicer}",
+            "name": "Release AudioSlicer",
+            "target": "AudioSlicer",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release AudioSlicer"
+        }
+    ]
+}

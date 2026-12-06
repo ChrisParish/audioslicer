@@ -66,6 +66,8 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private var undoStack: [[Marker]] = []
     private var redoStack: [[Marker]] = []
     private var dragSnapshot: [Marker]?
+    private var lastPlayStart: TimeInterval = 0
+    private var lastSpaceTap: TimeInterval = 0
 
     var hasAudio: Bool { waveform != nil }
     var selectedSection: Section? { sections.first { $0.id == selectedSectionID } }
@@ -146,11 +148,17 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
             currentTime = section.start
         }
         if currentTime >= duration - 0.01 { currentTime = 0 }
+        lastPlayStart = currentTime
         player.currentTime = currentTime
         player.play()
         isPlaying = true
         reveal(currentTime)
         startTimer()
+    }
+
+    /// Restarts the selected clip, or from where playback last started.
+    func restartPlayback() {
+        play(from: selectedSection?.start ?? lastPlayStart)
     }
 
     func pause() {
@@ -466,7 +474,17 @@ final class SlicerModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         let shift = event.modifierFlags.contains(.shift)
 
         switch event.keyCode {
-        case 49: togglePlay(); return true                       // space
+        case 49:                                                 // space
+            if event.isARepeat { return true }
+            // The first tap toggles immediately; a quick second tap turns it into a restart.
+            if event.timestamp - lastSpaceTap <= NSEvent.doubleClickInterval {
+                lastSpaceTap = 0
+                restartPlayback()
+            } else {
+                lastSpaceTap = event.timestamp
+                togglePlay()
+            }
+            return true
         case 123: seek(by: shift ? -10 : -1); return true        // left
         case 124: seek(by: shift ? 10 : 1); return true          // right
         case 51, 117: removeSelectedOrNearestMarker(); return true // delete, forward delete

@@ -62,6 +62,7 @@ struct AppCommands: Commands {
         }
         CommandMenu("Playback") {
             Button("Play / Pause  (Space)") { model.togglePlay() }
+            Button("Restart  (Space Space)") { model.restartPlayback() }
             Button("Go to Start") { model.goTo(0) }
             Divider()
             Button("Zoom In") { model.zoom(by: 2) }

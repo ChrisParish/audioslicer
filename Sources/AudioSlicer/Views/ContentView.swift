@@ -143,7 +143,7 @@ struct TransportBar: View {
                 Button { model.zoomToFit() } label: { Image(systemName: "arrow.left.and.right.square") }
                     .help("Zoom to fit (⌘0)")
             }
-            Text("Space play/pause (stops at end of selected clip) · I in · O out · X/⌫ remove marker · drag markers to move · ⌥-click or right-click a marker to remove · [ ] previous/next marker · ←/→ seek (⇧ ×10) · scroll or pinch to zoom · horizontal scroll or drag the overview to pan · Esc deselect")
+            Text("Space play/pause (stops at end of selected clip) · double-tap Space to restart · I in · O out · X/⌫ remove marker · drag markers to move · ⌥-click or right-click a marker to remove · [ ] previous/next marker · ←/→ seek (⇧ ×10) · scroll or pinch to zoom · horizontal scroll or drag the overview to pan · Esc deselect")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)

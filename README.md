@@ -9,10 +9,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ChrisParish/audiosclicer/actions/workflows/ci.yml"><img src="https://github.com/ChrisParish/audiosclicer/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-  <a href="https://github.com/ChrisParish/audiosclicer/actions/workflows/release.yml"><img src="https://github.com/ChrisParish/audiosclicer/actions/workflows/release.yml/badge.svg" alt="Release build"></a>
-  <a href="https://github.com/ChrisParish/audiosclicer/releases/latest"><img src="https://img.shields.io/github/v/release/ChrisParish/audiosclicer?sort=semver" alt="Latest release"></a>
-  <a href="https://github.com/ChrisParish/audiosclicer/releases"><img src="https://img.shields.io/github/downloads/ChrisParish/audiosclicer/total" alt="Downloads"></a>
+  <a href="https://github.com/ChrisParish/audioslicer/actions/workflows/ci.yml"><img src="https://github.com/ChrisParish/audioslicer/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/ChrisParish/audioslicer/actions/workflows/release.yml"><img src="https://github.com/ChrisParish/audioslicer/actions/workflows/release.yml/badge.svg" alt="Release build"></a>
+  <a href="https://github.com/ChrisParish/audioslicer/releases/latest"><img src="https://img.shields.io/github/v/release/ChrisParish/audioslicer?sort=semver" alt="Latest release"></a>
+  <a href="https://github.com/ChrisParish/audioslicer/releases"><img src="https://img.shields.io/github/downloads/ChrisParish/audioslicer/total" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-blue?logo=apple" alt="macOS 14+">
   <img src="https://img.shields.io/badge/Apple%20silicon%20%2B%20Intel-universal-lightgrey" alt="Universal binary">
   <img src="https://img.shields.io/badge/Swift-5.9%2B-F05138?logo=swift&logoColor=white" alt="Swift 5.9+">
@@ -38,7 +38,7 @@
 
 ## Installation
 
-1. Download the latest `AudioSlicer-x.y.z.dmg` from the [Releases page](https://github.com/ChrisParish/audiosclicer/releases/latest).
+1. Download the latest `AudioSlicer-x.y.z.dmg` from the [Releases page](https://github.com/ChrisParish/audioslicer/releases/latest).
 2. Open the DMG and drag **AudioSlicer** onto **Applications**.
 3. The first time you open it, macOS will block it because the app isn't notarized by Apple.
    Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
@@ -223,8 +223,8 @@ Files that macOS can open but can't jump around in accurately are converted with
 ### Build
 
 ```sh
-git clone https://github.com/ChrisParish/audiosclicer.git
-cd audiosclicer
+git clone https://github.com/ChrisParish/audioslicer.git
+cd audioslicer
 ./build.sh
 open build/AudioSlicer.app
 ```
@@ -302,7 +302,7 @@ git tag v1.2.0
 git push origin v1.2.0
 ```
 
-The workflow builds the universal app on a macOS runner, creates the DMG and publishes a GitHub Release with the DMG attached and auto-generated release notes. Progress is shown on the [Actions tab](https://github.com/ChrisParish/audiosclicer/actions).
+The workflow builds the universal app on a macOS runner, creates the DMG and publishes a GitHub Release with the DMG attached and auto-generated release notes. Progress is shown on the [Actions tab](https://github.com/ChrisParish/audioslicer/actions).
 
 To write your own release notes, add `release-notes/<tag>.md` (for example [`release-notes/v1.2.0.md`](release-notes/v1.2.0.md)) before pushing the tag. It's used as the release description, followed by GitHub's list of changes. Without it, generic installation instructions are used.
 

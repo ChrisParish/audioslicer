@@ -33,7 +33,16 @@ enum ExportFormat: String, CaseIterable, Identifiable {
         }
     }
 
-    var requiresFFmpeg: Bool { [.mp3, .ogg, .opus].contains(self) }
+    var requiresFFmpeg: Bool { ffmpegEncoder != nil }
+
+    var ffmpegEncoder: String? {
+        switch self {
+        case .mp3: "libmp3lame"
+        case .ogg: "libvorbis"
+        case .opus: "libopus"
+        default: nil
+        }
+    }
 
     /// Empty when the format has no bit-depth choice. 32 means 32-bit float.
     var bitDepths: [Int] {

@@ -84,12 +84,44 @@ struct AudioLoaderTests {
     func fallsBackToFFmpegForOggVorbis() throws {
         let dir = try Fixtures.tempDirectory()
         let url = dir.appendingPathComponent("tone.ogg")
-        try FFmpeg.run(Fixtures.ffmpeg!, ["-f", "lavfi", "-i", "sine=f=440:d=2", "-ac", "2", "-c:a", "libvorbis", url.path])
+        // ffmpeg's built-in Vorbis encoder is in every build, unlike libvorbis.
+        try FFmpeg.run(Fixtures.ffmpeg!, ["-f", "lavfi", "-i", "sine=f=440:d=2", "-ac", "2",
+                                          "-c:a", "vorbis", "-strict", "experimental", url.path])
 
         let loaded = try AudioLoader.load(url, ffmpeg: Fixtures.ffmpeg)
         defer { try? FileManager.default.removeItem(at: loaded.audioURL) }
 
         #expect(loaded.isTemporary)
         #expect(abs(loaded.waveform.duration - 2) < 0.05)
+    }
+}
+
+@Suite("ffmpeg integration")
+struct FFmpegTests {
+    @Test func parsesEncoderList() {
+        let output = """
+        Encoders:
+         V..... = Video
+         A..... = Audio
+         ------
+         V....D libx264              libx264 H.264
+         A....D aac                  AAC (Advanced Audio Coding)
+         A....D libmp3lame           libmp3lame MP3 (MPEG audio layer 3)
+         A..X.D vorbis               Vorbis
+        """
+
+        #expect(FFmpeg.parseEncoders(output) == ["libx264", "aac", "libmp3lame", "vorbis"])
+    }
+
+    @Test(.enabled(if: Fixtures.ffmpeg != nil, "requires ffmpeg"))
+    func detectsInstalledEncoders() {
+        #expect(Fixtures.ffmpegEncoders.contains("pcm_s16le"))
+    }
+
+    @Test func offersOnlyFormatsTheLocalFFmpegCanEncode() {
+        let model = SlicerModel()
+        for format in ExportFormat.allCases {
+            #expect(model.canExport(format) == (!format.requiresFFmpeg || Fixtures.encodableFFmpegFormats.contains(format)))
+        }
     }
 }

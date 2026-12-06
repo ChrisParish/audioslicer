@@ -22,9 +22,11 @@ jobs:
       - name: Show toolchain
         run: swift --version
 
-      # Lets the ffmpeg-dependent tests (Ogg input, MP3/Ogg/Opus export) run instead of being skipped.
+      # Lets the ffmpeg-dependent tests run; tests for encoders missing from this build are skipped.
       - name: Install ffmpeg
-        run: command -v ffmpeg || brew install ffmpeg
+        run: |
+          command -v ffmpeg || brew install ffmpeg
+          ffmpeg -hide_banner -encoders | grep -E "libmp3lame|libvorbis|libopus" || true
 
       - name: Run tests
         run: swift test

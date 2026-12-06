@@ -30,6 +30,36 @@ enum FFmpeg {
             .first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
+    /// Encoder names the given ffmpeg build supports. Minimal builds can lack e.g. libvorbis.
+    static func encoders(_ executable: String) -> Set<String> {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = ["-nostdin", "-hide_banner", "-encoders"]
+        let outputPipe = Pipe()
+        process.standardOutput = outputPipe
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return [] }
+        let output = outputPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return parseEncoders(String(decoding: output, as: UTF8.self))
+    }
+
+    /// Parses `ffmpeg -encoders` output: a legend, a `------` separator, then entries like ` A....D libmp3lame  description`.
+    static func parseEncoders(_ output: String) -> Set<String> {
+        var names = Set<String>()
+        var inList = false
+        for line in output.split(separator: "\n") {
+            let fields = line.split(separator: " ", omittingEmptySubsequences: true)
+            if fields.first == "------" {
+                inList = true
+                continue
+            }
+            guard inList, fields.count >= 2 else { continue }
+            names.insert(String(fields[1]))
+        }
+        return names
+    }
+
     static func run(_ executable: String, _ arguments: [String]) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)

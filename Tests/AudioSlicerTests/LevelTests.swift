@@ -100,7 +100,7 @@ struct LevelTests {
         #expect(abs(try peak(of: url) - Float(pow(10, -3.0 / 20))) < 0.05)
     }
 
-    @Test(.enabled(if: Fixtures.ffmpeg != nil, "requires ffmpeg"))
+    @Test(.enabled(if: Fixtures.ffmpegEncoders.contains("libmp3lame"), "requires ffmpeg with libmp3lame"))
     func appliesLevelsBeforeFFmpegEncoding() throws {
         let source = try twoLevelSource()
 

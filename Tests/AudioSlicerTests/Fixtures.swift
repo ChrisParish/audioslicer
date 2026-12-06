@@ -75,6 +75,13 @@ enum Fixtures {
     }
 
     static var ffmpeg: String? { FFmpeg.locate() }
+    static let ffmpegEncoders: Set<String> = FFmpeg.locate().map(FFmpeg.encoders) ?? []
+
+    /// ffmpeg-backed formats the local ffmpeg build can actually encode.
+    static let encodableFFmpegFormats: [ExportFormat] = ExportFormat.allCases.filter {
+        guard let encoder = $0.ffmpegEncoder else { return false }
+        return ffmpegEncoders.contains(encoder)
+    }
 
     /// CI machines may have no audio device, in which case playback can't start.
     static let hasAudioOutput: Bool = {

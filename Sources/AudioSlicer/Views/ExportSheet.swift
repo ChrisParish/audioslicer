@@ -19,7 +19,16 @@ struct ExportSheet: View {
 
     private var format: ExportFormat { ExportFormat(rawValue: formatRaw) ?? .wav }
     private var availableFormats: [ExportFormat] {
-        ExportFormat.allCases.filter { !$0.requiresFFmpeg || model.ffmpegPath != nil }
+        ExportFormat.allCases.filter { model.canExport($0) }
+    }
+
+    private var ffmpegNote: String? {
+        if model.ffmpegPath == nil {
+            return "Install ffmpeg (brew install ffmpeg) to enable MP3, Ogg Vorbis and Opus export."
+        }
+        let missing = ExportFormat.allCases.filter { $0.requiresFFmpeg && !model.canExport($0) }
+        guard !missing.isEmpty else { return nil }
+        return "Your ffmpeg can't encode \(missing.map(\.label).joined(separator: ", ")). Install a full build (brew install ffmpeg) to enable it."
     }
 
     var body: some View {
@@ -85,8 +94,8 @@ struct ExportSheet: View {
                     .font(.caption)
                     .foregroundStyle(note.warning ? Color.orange : Color.secondary)
             }
-            if model.ffmpegPath == nil {
-                Text("Install ffmpeg (brew install ffmpeg) to enable MP3, Ogg Vorbis and Opus export.")
+            if let ffmpegNote {
+                Text(ffmpegNote)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

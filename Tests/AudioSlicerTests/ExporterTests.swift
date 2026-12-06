@@ -158,7 +158,7 @@ struct ExporterTests {
         }
     }
 
-    @Test(.enabled(if: Fixtures.ffmpeg != nil, "requires ffmpeg"), arguments: [ExportFormat.mp3, .ogg, .opus])
+    @Test(.enabled(if: Fixtures.ffmpeg != nil, "requires ffmpeg"), arguments: Fixtures.encodableFFmpegFormats)
     func exportsWithFFmpeg(format: ExportFormat) throws {
         let dir = try Fixtures.tempDirectory()
         let source = try Fixtures.sine(at: dir.appendingPathComponent("source.wav"), seconds: 2, channels: 1)

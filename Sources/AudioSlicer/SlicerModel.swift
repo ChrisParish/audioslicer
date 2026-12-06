@@ -72,6 +72,12 @@ final class SlicerModel: NSObject, ObservableObject {
 
     private(set) var audioURL: URL?
     let ffmpegPath = FFmpeg.locate()
+    private(set) lazy var ffmpegEncoders: Set<String> = ffmpegPath.map(FFmpeg.encoders) ?? []
+
+    func canExport(_ format: ExportFormat) -> Bool {
+        guard let encoder = format.ffmpegEncoder else { return true }
+        return ffmpegEncoders.contains(encoder)
+    }
 
     private var tempFiles: [URL] = []
     private var playback: PlaybackEngine?

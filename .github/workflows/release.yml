@@ -1,0 +1,31 @@
+name: Release
+
+# Push a tag like v1.0.0 to build the app and publish it as a GitHub release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: VERSION="${GITHUB_REF_NAME#v}" ./build.sh
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/AudioSlicer-*.dmg
+          generate_release_notes: true
+          body: |
+            Download the **AudioSlicer .dmg** below, open it and drag **AudioSlicer** onto **Applications**.
+
+            This build isn't notarized by Apple, so the first time you open it macOS will block it:
+            open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+
+            Optional: install [ffmpeg](https://formulae.brew.sh/formula/ffmpeg) (`brew install ffmpeg`) for Ogg/Opus/WMA input and MP3/Ogg/Opus export.

@@ -17,7 +17,7 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Show toolchain
         run: swift --version
@@ -35,7 +35,7 @@ jobs:
         run: VERSION="0.0.0-ci.${GITHUB_RUN_NUMBER}" ./build.sh
 
       - name: Upload DMG
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: AudioSlicer-dmg
           path: build/AudioSlicer-*.dmg
